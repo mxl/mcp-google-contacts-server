@@ -17,6 +17,7 @@ class GoogleContactsError(Exception):
 
 class GoogleContactsService:
     """Service to interact with Google Contacts API."""
+    contact_person_fields = 'names,emailAddresses,phoneNumbers,birthdays'
     
     def __init__(self, credentials_info: Optional[Dict[str, Any]] = None, token_path: Optional[Path] = None):
         """Initialize the Google Contacts service with credentials info.
@@ -175,7 +176,7 @@ class GoogleContactsService:
             results = self.service.people().connections().list(
                 resourceName='people/me',
                 pageSize=max_results,
-                personFields='names,emailAddresses,phoneNumbers',
+                personFields=self.contact_person_fields,
                 sortOrder='FIRST_NAME_ASCENDING'
             ).execute()
             
@@ -186,35 +187,14 @@ class GoogleContactsService:
             
             contacts = []
             for person in connections:
-                names = person.get('names', [])
-                if not names:
-                    continue
-                
-                name = names[0]
-                given_name = name.get('givenName', '')
-                family_name = name.get('familyName', '')
-                display_name = name.get('displayName', '')
-                
+                contact = self._format_contact(person)
+                display_name = contact.get('displayName', '')
+
                 # Apply name filter if provided
                 if name_filter and name_filter.lower() not in display_name.lower():
                     continue
-                
-                # Get email addresses
-                emails = person.get('emailAddresses', [])
-                email = emails[0].get('value') if emails else None
-                
-                # Get phone numbers
-                phones = person.get('phoneNumbers', [])
-                phone = phones[0].get('value') if phones else None
-                
-                contacts.append({
-                    'resourceName': person.get('resourceName'),
-                    'givenName': given_name,
-                    'familyName': family_name,
-                    'displayName': display_name,
-                    'email': email,
-                    'phone': phone
-                })
+
+                contacts.append(contact)
             
             return contacts
         
@@ -244,19 +224,19 @@ class GoogleContactsService:
                     try:
                         person = self.service.people().people().get(
                             resourceName=identifier,
-                            personFields='names,emailAddresses,phoneNumbers,organizations'
+                            personFields=f'{self.contact_person_fields},organizations'
                         ).execute()
                     except HttpError:
                         # Fall back to standard contacts API if directory API fails
                         person = self.service.people().get(
                             resourceName=identifier,
-                            personFields='names,emailAddresses,phoneNumbers'
+                            personFields=self.contact_person_fields
                         ).execute()
                 else:
                     # Standard contacts API
                     person = self.service.people().get(
                         resourceName=identifier,
-                        personFields='names,emailAddresses,phoneNumbers'
+                        personFields=self.contact_person_fields
                     ).execute()
                 
                 return self._format_contact(person)
@@ -278,8 +258,9 @@ class GoogleContactsService:
         except HttpError as error:
             raise GoogleContactsError(f"Error getting contact: {error}")
     
-    def create_contact(self, given_name: str, family_name: Optional[str] = None, 
-                       email: Optional[str] = None, phone: Optional[str] = None) -> Dict:
+    def create_contact(self, given_name: str, family_name: Optional[str] = None,
+                       email: Optional[str] = None, phone: Optional[str] = None,
+                       birthday: Optional[str] = None) -> Dict:
         """Create a new contact."""
         try:
             contact_body = {
@@ -296,6 +277,9 @@ class GoogleContactsService:
             
             if phone:
                 contact_body['phoneNumbers'] = [{'value': phone}]
+
+            if birthday:
+                contact_body['birthdays'] = [{'date': self._parse_birthday(birthday)}]
             
             person = self.service.people().createContact(
                 body=contact_body
@@ -306,15 +290,15 @@ class GoogleContactsService:
         except HttpError as error:
             raise GoogleContactsError(f"Error creating contact: {error}")
     
-    def update_contact(self, resource_name: str, given_name: Optional[str] = None, 
+    def update_contact(self, resource_name: str, given_name: Optional[str] = None,
                       family_name: Optional[str] = None, email: Optional[str] = None,
-                      phone: Optional[str] = None) -> Dict:
+                      phone: Optional[str] = None, birthday: Optional[str] = None) -> Dict:
         """Update an existing contact."""
         try:
             # Get the etag for the contact first
             person = self.service.people().get(
                 resourceName=resource_name,
-                personFields='names,emailAddresses,phoneNumbers'
+                personFields=self.contact_person_fields
             ).execute()
             
             etag = person.get('etag')
@@ -341,6 +325,10 @@ class GoogleContactsService:
             if phone:
                 update_person['phoneNumbers'] = [{'value': phone}]
                 update_fields.append('phoneNumbers')
+
+            if birthday:
+                update_person['birthdays'] = [{'date': self._parse_birthday(birthday)}]
+                update_fields.append('birthdays')
             
             # Execute update
             if update_fields:
@@ -356,6 +344,38 @@ class GoogleContactsService:
         
         except HttpError as error:
             raise GoogleContactsError(f"Error updating contact: {error}")
+
+    def _parse_birthday(self, birthday: str) -> Dict[str, int]:
+        """Parse YYYY-MM-DD or MM-DD into a Google People API date object."""
+        parts = birthday.split('-')
+        try:
+            if len(parts) == 3:
+                year, month, day = [int(part) for part in parts]
+                return {'year': year, 'month': month, 'day': day}
+            if len(parts) == 2:
+                month, day = [int(part) for part in parts]
+                return {'month': month, 'day': day}
+        except ValueError as exc:
+            raise GoogleContactsError("Birthday must be YYYY-MM-DD or MM-DD") from exc
+
+        raise GoogleContactsError("Birthday must be YYYY-MM-DD or MM-DD")
+
+    def _format_birthday(self, person: Dict) -> Optional[str]:
+        """Return the first contact birthday as YYYY-MM-DD or MM-DD."""
+        birthdays = person.get('birthdays', [])
+        if not birthdays:
+            return None
+
+        date = birthdays[0].get('date', {})
+        month = date.get('month')
+        day = date.get('day')
+        if not month or not day:
+            return None
+
+        year = date.get('year')
+        if year:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+        return f"{month:02d}-{day:02d}"
     
     def delete_contact(self, resource_name: str) -> Dict:
         """Delete a contact by resource name."""
@@ -512,7 +532,8 @@ class GoogleContactsService:
             'familyName': family_name,
             'displayName': display_name,
             'email': emails[0].get('value') if emails else None,
-            'phone': phones[0].get('value') if phones else None
+            'phone': phones[0].get('value') if phones else None,
+            'birthday': self._format_birthday(person)
         }
     
     def _format_directory_person(self, person: Dict) -> Dict:

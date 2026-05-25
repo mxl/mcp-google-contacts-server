@@ -33,6 +33,9 @@ def format_contact(contact: Dict[str, Any]) -> str:
         
     if contact.get("phone"):
         parts.append(f"Phone: {contact['phone']}")
+
+    if contact.get("birthday"):
+        parts.append(f"Birthday: {contact['birthday']}")
     
     if contact.get("department"):
         parts.append(f"Department: {contact['department']}")

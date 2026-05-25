@@ -95,7 +95,8 @@ def register_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def create_contact(given_name: str, family_name: Optional[str] = None, 
-                           email: Optional[str] = None, phone: Optional[str] = None) -> str:
+                           email: Optional[str] = None, phone: Optional[str] = None,
+                           birthday: Optional[str] = None) -> str:
         """Create a new contact.
         
         Args:
@@ -103,6 +104,7 @@ def register_tools(mcp: FastMCP) -> None:
             family_name: Last name of the contact
             email: Email address of the contact
             phone: Phone number of the contact
+            birthday: Birthday in YYYY-MM-DD or MM-DD format
         """
         service = init_service()
         if not service:
@@ -113,7 +115,8 @@ def register_tools(mcp: FastMCP) -> None:
                 given_name, 
                 family_name, 
                 email, 
-                phone
+                phone,
+                birthday
             )
             return f"Contact created successfully!\n\n{format_contact(contact)}"
         except Exception as e:
@@ -122,7 +125,7 @@ def register_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     async def update_contact(resource_name: str, given_name: Optional[str] = None, 
                            family_name: Optional[str] = None, email: Optional[str] = None,
-                           phone: Optional[str] = None) -> str:
+                           phone: Optional[str] = None, birthday: Optional[str] = None) -> str:
         """Update an existing contact.
         
         Args:
@@ -131,6 +134,7 @@ def register_tools(mcp: FastMCP) -> None:
             family_name: Updated last name
             email: Updated email address
             phone: Updated phone number
+            birthday: Updated birthday in YYYY-MM-DD or MM-DD format
         """
         service = init_service()
         if not service:
@@ -142,7 +146,8 @@ def register_tools(mcp: FastMCP) -> None:
                 given_name,
                 family_name,
                 email,
-                phone
+                phone,
+                birthday
             )
             return f"Contact updated successfully!\n\n{format_contact(contact)}"
         except Exception as e:
